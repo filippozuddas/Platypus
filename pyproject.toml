@@ -12,6 +12,7 @@ dependencies = [
     "pytorch-msssim>=1.0",
     "setigen>=2.4.0",
     "blimpy>=2.1.0",
+    "setuptools<82",  # blimpy imports pkg_resources, removed in setuptools 82
     "h5py>=3.10",
     "astropy>=6.0",
     "scikit-learn>=1.3",
