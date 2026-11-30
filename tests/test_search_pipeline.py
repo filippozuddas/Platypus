@@ -145,3 +145,10 @@ def test_enable_determinism_sets_fp32_deterministic_kernels():
         torch.backends.cudnn.allow_tf32, torch.backends.cudnn.deterministic = before[:2]
         torch.use_deterministic_algorithms(before[2])
         torch.backends.cuda.matmul.allow_tf32 = before[3]
+
+
+def test_inference_scores_with_the_injection_recovery_method_by_default(monkeypatch):
+    from scripts import inference, search_and_inject
+
+    monkeypatch.setattr("sys.argv", ["inference.py", "--checkpoint", "c", "--cadence_list", "l"])
+    assert inference.parse_args().methods == [search_and_inject.METHOD]
