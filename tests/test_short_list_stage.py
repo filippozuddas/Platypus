@@ -15,6 +15,7 @@ import pytest  # noqa: E402
 from matplotlib.backends.backend_pdf import PdfPages  # noqa: E402
 
 from scripts import cross_target_veto  # noqa: E402
+from src.data.cache import sha256_file  # noqa: E402
 from src.search.pipeline import RULES  # noqa: E402
 
 OFF_CEILING = 1.0
@@ -55,8 +56,9 @@ def make_run(tmp_path, recorded, stored, pdf=True):
                                   ((10_000, "A"), (12_000, "B"), (14_000, "C"))) + "\n")
     run = tmp_path / "run"
     run.mkdir()
-    (run / "provenance.json").write_text(json.dumps(
-        {"run_identity": {"selection_rule": json.loads(json.dumps(asdict(RULES[recorded])))}}))
+    (run / "provenance.json").write_text(json.dumps({"run_identity": {
+        "manifest_sha256": sha256_file(manifest), "checkpoint_sha256": "ckpt",
+        "selection_rule": json.loads(json.dumps(asdict(RULES[recorded])))}}))
     _write_row(run / "row000_A", F_STARTS, stored, _maps(), CONTRAST)
     quiet = np.full((2, 6, 64), 0.1)
     _write_row(run / "row001_B", [20_480, 30_720], [False, False], quiet, [1.0, 1.0])
@@ -120,3 +122,20 @@ def test_refuses_other_clusters_or_maps_that_disagree(tmp_path, monkeypatch):
                              pdf=False)
     with pytest.raises(SystemExit, match="do not reproduce"):
         run_stage(monkeypatch, manifest, run, "--no_pdf")
+
+
+def test_refuses_another_manifest_or_a_reference_from_another_checkpoint(tmp_path, monkeypatch):
+    manifest, run = make_run(tmp_path, "hybrid_v4", [True, False, True, True, False], pdf=False)
+    other_manifest, other_run = make_run(tmp_path / "b", "hybrid_v4",
+                                         [True, False, True, True, False], pdf=False)
+    # same rows in another order: every row number exists, but means another cadence
+    other_manifest.write_text("\n".join(reversed(manifest.read_text().splitlines())) + "\n")
+    with pytest.raises(SystemExit, match="not scanned from"):
+        run_stage(monkeypatch, other_manifest, run, "--no_pdf")
+
+    prov_path = other_run / "provenance.json"
+    prov = json.loads(prov_path.read_text())
+    prov["run_identity"]["checkpoint_sha256"] = "another"
+    prov_path.write_text(json.dumps(prov))
+    with pytest.raises(SystemExit, match="different checkpoints"):
+        run_stage(monkeypatch, manifest, run, "--no_pdf", "--reference_dir", str(other_run))
