@@ -4,7 +4,8 @@ the cross-target veto (src/search/veto.py), and the reviewed PDF.
 
 The veto needs the other cadences of the same night and compute node, so the
 per-cadence search cannot apply it: this stage runs once the night is scanned.
-For each row of --run_dir it
+Rows are joined by manifest row number, so both runs must record the sha256 of
+--manifest, and the same checkpoint. For each row of --run_dir it
 
 * re-decides ``in_short_list`` under --rule from the saved anomaly maps
   (allowed only if the run's recorded rule differs in verdict fields alone, see
@@ -38,7 +39,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from src.data.cache import load_manifest
+from src.data.cache import load_manifest, sha256_file
 from src.search.candidates import short_list_order
 from src.search.export import subset_pdf
 from src.search.pipeline import (
@@ -53,9 +54,8 @@ def _row_dirs(run_dir: Path):
     return {int(d.name[3:6]): d for d in sorted(run_dir.glob("row*")) if (d / "DONE").exists()}
 
 
-def _recorded_rule(run_dir: Path):
-    prov = json.loads((run_dir / "provenance.json").read_text())
-    return rule_from_record(prov["run_identity"]["selection_rule"])
+def _run_identity(run_dir: Path):
+    return json.loads((run_dir / "provenance.json").read_text())["run_identity"]
 
 
 def _as_bool(col: pd.Series) -> np.ndarray:
@@ -80,7 +80,15 @@ def main():
     if min_targets < 1:
         raise SystemExit(f"rule {args.rule} has no cross-target veto; pass --min_targets")
     tag = args.rule if args.min_targets is None else f"{args.rule}_veto{min_targets}"
-    recorded, reference = _recorded_rule(args.run_dir), _recorded_rule(args.reference_dir)
+    run_id, ref_id = _run_identity(args.run_dir), _run_identity(args.reference_dir)
+    manifest_sha = sha256_file(args.manifest)
+    for name, identity in (("run_dir", run_id), ("reference_dir", ref_id)):
+        if identity["manifest_sha256"] != manifest_sha:
+            raise SystemExit(f"{name} was not scanned from {args.manifest} (sha256 differs)")
+    if run_id["checkpoint_sha256"] != ref_id["checkpoint_sha256"]:
+        raise SystemExit("run_dir and reference_dir were scanned with different checkpoints")
+    recorded = rule_from_record(run_id["selection_rule"])
+    reference = rule_from_record(ref_id["selection_rule"])
     for name, r in (("run_dir", recorded), ("reference_dir", reference)):
         if not shares_clusters(r, rule):
             raise SystemExit(f"{name} was scanned with a rule that changes clusters or "
