@@ -117,6 +117,12 @@ RULES: Dict[str, SelectionRule] = {
 RULES["hybrid_v2"] = replace(RULES["hybrid_v1"], exclude_mhz=NOTCH_MHZ)
 RULES["hybrid_v3"] = replace(RULES["hybrid_v2"], leak_frac=0.5)
 RULES["hybrid_v4"] = replace(RULES["hybrid_v3"], single_off_frac=1.0, veto_min_targets=2)
+#: ``hybrid_v4`` for the per-observation model (``udma_cnn_obs_students_obs``),
+#: whose scores spread differently: ``cfar_k`` re-set offline on its development
+#: injection backgrounds so its estimated background short list equals the
+#: production model's under ``hybrid_v4`` (chosen after its first run, post hoc).
+CFAR_K_CNN_OBS_SO = 13.78
+RULES["hybrid_v4_cnn_obs_so"] = replace(RULES["hybrid_v4"], cfar_k=CFAR_K_CNN_OBS_SO)
 
 #: Rule fields that act only on the short-list verdict of an existing cluster:
 #: two rules equal outside them share windows, thresholds, clusters, anomaly

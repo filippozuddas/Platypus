@@ -73,6 +73,8 @@ def test_named_rules():
     v4 = RULES["hybrid_v4"]
     assert v4 == replace(v3, single_off_frac=1.0, veto_min_targets=2)
     assert shares_clusters(v3, v4) and not shares_clusters(RULES["hybrid_v2"], RULES["production"])
+    so = RULES["hybrid_v4_cnn_obs_so"]
+    assert so == replace(v4, cfar_k=13.78) and not shares_clusters(v4, so)
 
 
 def test_one_off_gate_at_the_weakest_lit_on_peak():
