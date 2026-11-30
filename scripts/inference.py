@@ -97,8 +97,9 @@ def parse_args():
                    help="Candidate plot output: one multi-page PDF per cadence per "
                         "method (fast vetting, default), individual PNGs (old "
                         "behaviour), or both.")
-    p.add_argument("--methods", nargs="+", default=["recon"], choices=METHODS,
-                   help="Anomaly scoring methods to run. The plain Autoencoder/MAE/VAE "
+    p.add_argument("--methods", nargs="+", default=["topk"], choices=METHODS,
+                   help="Anomaly scoring methods to run (default: topk, the score "
+                        "injection-recovery measures). The plain Autoencoder/MAE/VAE "
                         "only support 'recon'/'topk'; 'cadence' requires the ViT-MAE "
                         "backbone; UDMA supports 'recon'/'topk'/'max' (its own topk_frac "
                         "default, no 'cadence').")
