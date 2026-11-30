@@ -15,6 +15,7 @@ dependencies:
   - pyyaml>=6.0
   - tqdm>=4.66
   - pytest>=7.4
+  - setuptools<82  # blimpy imports pkg_resources, removed in setuptools 82
   - pip
 
   - pip:
