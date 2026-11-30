@@ -8,6 +8,7 @@ version = "0.1.0"
 requires-python = ">=3.10"
 dependencies = [
     "torch>=2.2",
+    "torchvision>=0.17",
     "pytorch-lightning>=2.2",
     "pytorch-msssim>=1.0",
     "setigen>=2.4.0",
