@@ -12,7 +12,8 @@ Rows are joined by manifest row number, so both runs must record the sha256 of
   ``VERDICT_FIELDS``; the maps must first reproduce the recorded verdict);
 * counts the other targets whose clusters (read from --reference_dir, a scan of
   the same manifest with the same clusters) overlap each candidate and each
-  injection region, and drops from the final list those met in at least
+  injection's associated cluster (its region in runs older than the
+  ``cluster_lo``/``cluster_hi`` columns), and drops from the final list those met in at least
   ``veto_min_targets`` of them (the rule's value, or --min_targets);
 * writes ``background_candidates_<tag>.csv`` / ``injections_<tag>.csv`` next to
   the originals, which are left untouched, and ``<method>_candidates_<tag>.pdf``:
@@ -101,6 +102,7 @@ def main():
             for r, d in _row_dirs(args.reference_dir).items()}
     n = dict(bg_recorded=0, bg_rule=0, bg_vetoed=0, bg_final=0, inj_rule=0, inj_vetoed=0,
              inj_final=0, pdf_rows=0)
+    spans = set()
     for row, d in _row_dirs(args.run_dir).items():
         others = sessions.get(row, [])
         missing = [o for o in others if o not in refs]
@@ -144,11 +146,14 @@ def main():
                 n["pdf_rows"] += 1
 
         if (d / "injections.csv").exists() and same_verdict:
-            inj = pd.read_csv(d / "injections.csv", usecols=["injection_id", "region_lo",
-                                                              "region_hi", "in_short_list"])
-            inj["n_other_targets"] = count_other_targets(
-                inj.region_lo.to_numpy(), inj.region_hi.to_numpy(), references, FCHANS,
-                args.tol_channels)
+            inj = pd.read_csv(d / "injections.csv")
+            span = "cluster" if "cluster_lo" in inj else "region"
+            spans.add(span)
+            # A short-listed injection always has a cluster; the region fills the rest.
+            lo = inj.get("cluster_lo", inj.region_lo).fillna(inj.region_lo).to_numpy(dtype=np.int64)
+            hi = inj.get("cluster_hi", inj.region_hi).fillna(inj.region_hi).to_numpy(dtype=np.int64)
+            inj["n_other_targets"] = count_other_targets(lo, hi, references, FCHANS,
+                                                         args.tol_channels)
             inj["cross_target_veto"] = inj.n_other_targets >= min_targets
             sl = _as_bool(inj.in_short_list)
             inj["in_short_list_final"] = sl & ~inj.cross_target_veto.to_numpy()
@@ -168,7 +173,8 @@ def main():
                "rows_with_reviewed_pdf": n["pdf_rows"]}
     if has_inj and same_verdict:
         summary.update(injections_short_listed=n["inj_rule"], injections_vetoed=n["inj_vetoed"],
-                       injections_short_list_final=n["inj_final"])
+                       injections_short_list_final=n["inj_final"],
+                       injections_veto_span=sorted(spans))
     elif has_inj:
         summary["injections"] = ("not re-decided: the run used other verdict fields; "
                                  "re-decide offline from row_max_* / off_ceiling")

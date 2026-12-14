@@ -24,6 +24,9 @@ completeness analysis, not here):
   into);
 * ``merged``        — the associated candidate overlaps a candidate of the
   background search (the injection joined an existing event);
+* ``cluster_lo``/``cluster_hi`` — the associated candidate's channel span
+  ``[f_start_first, f_start_last + fchans)``, on which the cross-target veto
+  judges the injection as it judges a background candidate;
 * ``in_short_list`` — the candidate passes the ON/OFF short-list rule;
 * ``export_rank``   — its position in the review order (short list by ON/OFF
   contrast), ``exported`` if within ``top_k`` (every short-listed candidate
@@ -51,7 +54,7 @@ OUTCOME_COLUMNS = [
     "injection_id", "row", "site", "morphology", "snr", "on_pattern", "control",
     "window_c0", "region_lo", "region_hi", "freq_mhz_at_span_lo", "freq_mhz_at_span_hi",
     "max_window_score", "far_thresh", "detected", "n_clusters_overlapping",
-    "cluster_f_start_peak", "peak_in_region", "merged", "peak_score", "on_off_contrast",
+    "cluster_f_start_peak", "cluster_lo", "cluster_hi", "peak_in_region", "merged", "peak_score", "on_off_contrast",
     "n_on_hits_full", "n_off_hits_full", "off_leak", "in_short_list", "export_rank",
     "exported", "off_ceiling", "row_max_0", "row_max_1", "row_max_2", "row_max_3", "row_max_4",
     "row_max_5", "reviewed", "injection_info",
@@ -72,7 +75,8 @@ def associate(result: MethodResult, background: MethodResult, scores: np.ndarray
     out = {
         "max_window_score": float(scores[in_region].max()) if in_region.any() else None,
         "far_thresh": result.thresholds["far_thresh"],
-        "n_clusters_overlapping": 0, "cluster_f_start_peak": None, "peak_in_region": False,
+        "n_clusters_overlapping": 0, "cluster_f_start_peak": None, "cluster_lo": None,
+        "cluster_hi": None, "peak_in_region": False,
         "merged": False, "peak_score": None, "on_off_contrast": None, "n_on_hits_full": None,
         "n_off_hits_full": None, "off_leak": None, "in_short_list": False,
         "export_rank": None, "exported": False, "off_ceiling": result.thresholds.get("off_ceiling"),
@@ -100,7 +104,8 @@ def associate(result: MethodResult, background: MethodResult, scores: np.ndarray
     c_lo, c_hi = int(chosen["f_start_first"]), int(chosen["f_start_last"]) + fchans
     bg = background.clusters
     merged = bool(len(bg) and _covers(bg, fchans, c_lo, c_hi).any())
-    out.update(cluster_f_start_peak=int(chosen["f_start_peak"]), peak_in_region=peak_in_region,
+    out.update(cluster_f_start_peak=int(chosen["f_start_peak"]), cluster_lo=c_lo, cluster_hi=c_hi,
+               peak_in_region=peak_in_region,
                merged=merged, peak_score=float(chosen["peak_score"]))
     if "in_short_list" in chosen:
         out.update(on_off_contrast=float(chosen["on_off_contrast"]),
@@ -150,6 +155,12 @@ def run_injections(search: CadenceSearch, injections: Iterable[Injection], data_
     """
     done = _done_ids(out_csv)
     new_file = not out_csv.exists()
+    if not new_file:
+        with open(out_csv, newline="") as f:
+            header = next(csv.reader(f), [])
+        if header != OUTCOME_COLUMNS:
+            raise ValueError(f"{out_csv} was written with other columns; resume it with the code "
+                             f"that started it")
     fchans = search.windows.fchans
     control_outcomes: dict = {}
     n = 0

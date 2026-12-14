@@ -114,6 +114,21 @@ def test_v4_scan_keeps_its_verdict_and_vetoes_injections(tmp_path, monkeypatch):
     assert inj.in_short_list_final.tolist() == [True, False]
 
 
+def test_injections_are_vetoed_on_their_cluster_not_their_region(tmp_path, monkeypatch):
+    manifest, run = make_run(tmp_path, "hybrid_v4", [True, False, True, True, False], pdf=False)
+    # Same region away from the other targets' events; "c" merged into a cluster that reaches them.
+    pd.DataFrame({"injection_id": ["a", "c", "d"], "region_lo": [100, 19_000, 19_000],
+                  "region_hi": [200, 19_100, 19_100], "cluster_lo": [0, 19_000, None],
+                  "cluster_hi": [1024, 20_600, None], "in_short_list": [True, True, False]}) \
+        .to_csv(run / "row000_A" / "injections.csv", index=False)
+    s = run_stage(monkeypatch, manifest, run, "--no_pdf")
+    assert s["injections_veto_span"] == ["cluster"]
+    assert (s["injections_short_listed"], s["injections_vetoed"]) == (2, 1)
+    inj = pd.read_csv(run / "row000_A" / "injections_hybrid_v4.csv")
+    assert inj.n_other_targets.tolist() == [0, 2, 0]
+    assert inj.in_short_list_final.tolist() == [True, False, False]
+
+
 def test_refuses_other_clusters_or_maps_that_disagree(tmp_path, monkeypatch):
     manifest, run = make_run(tmp_path, "production", [True, True, True, True, False], pdf=False)
     with pytest.raises(SystemExit, match="changes clusters"):

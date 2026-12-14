@@ -116,6 +116,9 @@ def test_injection_next_to_persistent_rfi_merges_and_is_flagged(search, cadence)
     out, _ = _outcome(search, patch, lo, hi)
     assert out["detected"] and out["merged"]
     assert out["n_clusters_overlapping"] >= 1
+    # the veto judges the cluster, which reaches the RFI, not only the injected channels
+    assert out["cluster_lo"] <= lo and out["cluster_hi"] >= hi
+    assert out["cluster_lo"] <= PERSISTENT_CHAN < out["cluster_hi"]
 
 
 def test_injection_straddling_two_windows(search, cadence):
@@ -199,3 +202,11 @@ def test_outcome_carries_row_peaks_and_unbounded_export(search, cadence):
     assert out["off_ceiling"] == result.thresholds["off_ceiling"]
     i = int(np.flatnonzero(result.clusters.f_start_peak.to_numpy() == out["cluster_f_start_peak"])[0])
     np.testing.assert_allclose([out[f"row_max_{k}"] for k in range(6)], result.amaps[i].max(axis=1))
+
+
+def test_driver_refuses_to_resume_a_file_with_other_columns(search, tmp_path):
+    out_csv = tmp_path / "injections.csv"
+    out_csv.write_text(",".join(c for c in OUTCOME_COLUMNS if c not in ("cluster_lo", "cluster_hi")) + "\n")
+    with pytest.raises(ValueError, match="other columns"):
+        run_injections(search, [], {}, fch1_mhz=8000.0, foff_mhz=-2.79e-6, out_csv=out_csv,
+                       top_k=TOP_K)
