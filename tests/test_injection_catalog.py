@@ -145,3 +145,16 @@ def test_rows_per_night_is_balanced_spread_and_seeded():
     assert all(sum(cad[r][0].split("/")[-1].startswith(n) for r in first) == 2
                for n in ("blc01", "blc02", "blc03"))
     assert select_rows_per_night(cad, per_night=6, seed=4) != sel
+
+
+def test_row_n_sites_adds_sites_to_one_row_only(tmp_path, manifest, data_cfg):
+    plain = _build(tmp_path, "plain", manifest, data_cfg)
+    more = _build(tmp_path, "more", manifest, data_cfg, row_n_sites={1: 7})
+    count = lambda c, r: len({s["site"] for s in c.sites if s["row"] == str(r)})
+    assert [count(more, r) for r in range(3)] == [4, 7, 4]
+    assert more.meta["row_n_sites"] == {"1": 7}
+    # the first sites of a row do not depend on how many it gets, other rows are untouched
+    key = lambda s: (s["row"], s["site"], s["morphology"])
+    assert {key(s): s for s in plain.sites} == {key(s): s for s in more.sites if int(s["site"]) < 4}
+    with pytest.raises(ValueError):
+        _build(tmp_path, "bad", manifest, data_cfg, rows=[0, 2], row_n_sites={1: 7})

@@ -159,11 +159,14 @@ def build_catalog(out_dir: Path, *, manifest: Path, data_cfg: dict, seed: int,
                   morphologies: Sequence[str], snr_list: Sequence[float],
                   on_patterns: Sequence[str], n_sites: int,
                   rows: Optional[Sequence[int]] = None, edge_margin: int = 0,
-                  row_selection: Optional[dict] = None) -> Path:
+                  row_selection: Optional[dict] = None,
+                  row_n_sites: Optional[Dict[int, int]] = None) -> Path:
     """Write a new catalog directory (never overwritten). Returns its catalog.json.
 
     ``row_selection`` records how ``rows`` were chosen (e.g. the rule of
-    :func:`select_rows_per_night`) in catalog.json.
+    :func:`select_rows_per_night`) in catalog.json. ``row_n_sites`` gives some
+    rows a different number of sites than ``n_sites``; a row's first sites do
+    not depend on its count.
     """
     out_dir = Path(out_dir)
     if out_dir.exists():
@@ -180,11 +183,15 @@ def build_catalog(out_dir: Path, *, manifest: Path, data_cfg: dict, seed: int,
 
     cadences = load_manifest(manifest)
     rows = list(range(len(cadences))) if rows is None else sorted(set(rows))
+    row_n_sites = {int(r): int(n) for r, n in (row_n_sites or {}).items()}
+    bad = {r: n for r, n in row_n_sites.items() if r not in rows or n < 1}
+    if bad:
+        raise ValueError(f"row_n_sites: rows not in the catalog or counts < 1: {bad}")
     site_rows = []
     for row in rows:
         key = cadence_key(cadences[row])
         rng = np.random.default_rng(_hash_seed(seed, key, "window"))
-        windows = rng.integers(lo, hi + 1, size=n_sites)
+        windows = rng.integers(lo, hi + 1, size=row_n_sites.get(row, n_sites))
         for site, c0 in enumerate(windows):
             for morphology in morphologies:
                 site_seed = _hash_seed(seed, key, site, morphology)
@@ -210,6 +217,7 @@ def build_catalog(out_dir: Path, *, manifest: Path, data_cfg: dict, seed: int,
         "geometry": {"fchans": fchans, "tchans": tchans, "nchans": nchans, "n_obs": N_OBS},
         "edge_margin": edge_margin,
         "n_sites": n_sites,
+        "row_n_sites": {str(r): n for r, n in sorted(row_n_sites.items())},
         "morphologies": list(morphologies),
         "snr_list": [float(s) for s in snr_list],
         "on_patterns": {p: list(ON_PATTERNS[p]) for p in on_patterns},

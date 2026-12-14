@@ -36,6 +36,8 @@ def main():
                    help="SNR 0 is the no-injection control at each site.")
     p.add_argument("--on_patterns", nargs="+", default=["3on"], choices=list(ON_PATTERNS))
     p.add_argument("--n_sites", type=int, default=25)
+    p.add_argument("--row_n_sites", nargs="+", default=[], metavar="ROW=N",
+                   help="Per-row site counts overriding --n_sites, e.g. 3=40 7=40.")
     rows = p.add_mutually_exclusive_group()
     rows.add_argument("--rows", type=int, nargs="+", default=None,
                       help="Manifest rows to include (default: all).")
@@ -55,11 +57,13 @@ def main():
     path = build_catalog(args.out, manifest=args.manifest, data_cfg=data_cfg, seed=args.seed,
                          morphologies=args.morphologies, snr_list=args.snr_list,
                          on_patterns=args.on_patterns, n_sites=args.n_sites, rows=args.rows,
-                         edge_margin=args.edge_margin, row_selection=selection)
+                         edge_margin=args.edge_margin, row_selection=selection,
+                         row_n_sites=dict(map(int, x.split("=")) for x in args.row_n_sites))
     catalog = Catalog(args.out)
     n_inj = sum(1 for _ in catalog.injections())
     print(f"Catalog -> {path}")
-    print(f"  {len(catalog.meta['rows'])} rows x {args.n_sites} sites x "
+    n_sites = len({(s["row"], s["site"]) for s in catalog.sites})
+    print(f"  {len(catalog.meta['rows'])} rows, {n_sites} sites x "
           f"{len(args.morphologies)} morphologies x {len(args.snr_list)} SNR x "
           f"{len(args.on_patterns)} ON patterns = {n_inj} injections")
     print(f"  sites.csv sha256 {catalog.meta['sites_sha256']}")
