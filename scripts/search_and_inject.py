@@ -13,6 +13,12 @@ injections.csv are not repeated. A run directory is tied to one checkpoint,
 manifest, catalog and selection rule (provenance.json); re-running into it
 with different ones is refused.
 
+Prefetch (default; --no_prefetch disables it): while a row is searched, a
+thread reads the next row's files once as plain bytes, so that its load comes
+from the OS page cache instead of the disk. The data path is unchanged (the
+load still goes through h5py), and the disk never has two readers at once: the
+next read starts after the current load and is awaited before the next load.
+
 Usage (server):
     PYTHONPATH=. python scripts/search_and_inject.py \\
         --checkpoint outputs/training/<run>/checkpoints/last.ckpt \\
@@ -26,6 +32,7 @@ Usage (server):
 import argparse
 import json
 import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, replace
 from pathlib import Path
 
@@ -44,6 +51,18 @@ from src.search.recovery import run_injections, write_background
 from src.utils.provenance import write_provenance
 
 METHOD = "topk"
+
+
+def _warm(paths) -> None:
+    """Read files once, unbuffered, so that a later load hits the page cache.
+    A read error is left to that load, which reports it and stops the run."""
+    try:
+        for p in paths:
+            with open(p, "rb", buffering=0) as f:
+                while f.read(64 << 20):
+                    pass
+    except OSError:
+        pass
 
 
 def parse_args():
@@ -71,6 +90,8 @@ def parse_args():
     p.add_argument("--export_pdf", action="store_true",
                    help="Also write the background review PDF of each cadence.")
     p.add_argument("--no_deterministic", action="store_true")
+    p.add_argument("--no_prefetch", action="store_true",
+                   help="Do not read the next row's files ahead (see the module docstring).")
     return p.parse_args()
 
 
@@ -125,21 +146,28 @@ def main():
     model = load_model(args.checkpoint, model_cfg, (tchans, fchans, 1), args.device)
     print(f"Rows: {len(rows)}  catalog: {args.catalog}  numerics: {numerics}")
 
-    for row in rows:
+    cad_dirs = {r: args.out_dir / f"row{r:03d}_{Path(cadence_key(cadences[r])).stem}" for r in rows}
+    todo = [r for r in rows if not (cad_dirs[r] / "DONE").exists()]
+    for r in rows:
+        if r not in todo:
+            print(f"row {r}: done, skipping")
+    reader = ThreadPoolExecutor(max_workers=1)
+    warming = None
+    for i, row in enumerate(todo):
         paths = [Path(p) for p in cadences[row]]
-        key = cadence_key(cadences[row])
-        cad_dir = args.out_dir / f"row{row:03d}_{Path(key).stem}"
-        if (cad_dir / "DONE").exists():
-            print(f"row {row}: done, skipping")
-            continue
+        cad_dir = cad_dirs[row]
         cad_dir.mkdir(parents=True, exist_ok=True)
         t0 = time.time()
+        if warming is not None:
+            warming.result()                     # load_s includes any wait for the read-ahead
         meta = read_cadence_meta(paths[0])
         foff_hz = meta["foff_mhz"] * 1e6
         freq_step_hz = foff_hz if foff_hz else data_cfg["raw"]["df"]
         print(f"\nrow {row}: {meta['source']} fch1={meta['fch1_mhz']:.1f} MHz -> {cad_dir}")
         obs = [_load_full_obs(p, frame.get("downsample_factor", 1)) for p in paths]
         t_load = time.time() - t0
+        if not args.no_prefetch and i + 1 < len(todo):
+            warming = reader.submit(_warm, cadences[todo[i + 1]])
 
         with CadenceWindows(obs, args.out_dir / "_scratch", f"row{row:03d}", fchans=fchans,
                             tchans=tchans, stride=stride, preproc=data_cfg["preprocessing"]) as windows:

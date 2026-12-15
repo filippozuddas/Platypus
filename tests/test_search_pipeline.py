@@ -152,3 +152,12 @@ def test_inference_scores_with_the_injection_recovery_method_by_default(monkeypa
 
     monkeypatch.setattr("sys.argv", ["inference.py", "--checkpoint", "c", "--cadence_list", "l"])
     assert inference.parse_args().methods == [search_and_inject.METHOD]
+
+
+def test_read_ahead_reads_files_and_leaves_errors_to_the_load(tmp_path):
+    from scripts.search_and_inject import _warm
+
+    f = tmp_path / "obs.h5"
+    f.write_bytes(b"x" * 1000)
+    _warm([f])                                      # reads without error
+    _warm([tmp_path / "missing.h5", f])             # a missing file is not raised here
